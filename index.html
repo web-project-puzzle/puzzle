@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Maple Leaf Puzzle</title>
+    <style>
+        body {
+            margin: 0;
+            background: #111;
+            overflow: hidden;
+            height: 100vh;
+            touch-action: none;
+            font-family: 'Segoe UI', Arial, sans-serif;
+            transition: background-color 0.8s ease;
+        }
+
+        #hint-img, #motivation-img {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            display: none;
+            max-width: 95vw;
+            max-height: 95vh;
+            z-index: 1; 
+        }
+
+        #hint-img { opacity: 0.3; }
+        #motivation-img { 
+            opacity: 0.7; 
+            filter: drop-shadow(0 0 40px rgba(255,235,59,0.7)); 
+        }
+
+        #ui-left {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 2000;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        #ui-right-top {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 2000;
+        }
+
+        #ui-right-bottom {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 2000;
+        }
+
+        .buttons-row { display: flex; gap: 12px; }
+
+        #instructions {
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 20px;
+            border-radius: 15px;
+            font-size: 16px;
+            line-height: 1.6;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            min-width: 250px;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 14px 24px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: bold;
+            backdrop-filter: blur(5px);
+            transition: all 0.2s;
+        }
+
+        button:hover { background: rgba(255, 255, 255, 0.4); transform: translateY(-2px); }
+
+        #touchpad-mode-btn.active {
+            background: rgba(0, 255, 127, 0.4);
+            border-color: rgba(0, 255, 127, 0.6);
+            box-shadow: 0 0 15px rgba(0, 255, 127, 0.3);
+        }
+
+        #motivation-btn { background: rgba(255, 235, 59, 0.2); border-color: rgba(255, 235, 59, 0.4); }
+
+        .piece {
+            position: absolute;
+            cursor: grab;
+            user-select: none;
+            filter: drop-shadow(5px 5px 10px rgba(0,0,0,0.4));
+            will-change: transform, left, top;
+            z-index: 10;
+        }
+
+        .piece img {
+            display: block;
+            width: 22vw; 
+            min-width: 80px;
+            height: auto;
+            pointer-events: none; 
+        }
+
+        @media (min-width: 1024px) {
+            .piece img { width: 180px; }
+            button { padding: 14px 28px; font-size: 16px; }
+        }
+
+        .hidden { display: none; }
+        b { color: #ffeb3b; }
+    </style>
+</head>
+<body>
+
+<img src="img/hint.gif" id="hint-img" alt="Hint">
+<img src="img/motivation.png" id="motivation-img" alt="Motivation">
+
+<div id="ui-left">
+    <div class="buttons-row">
+        <button id="toggle-btn">Hide Help</button>
+        <button id="bg-btn"> Change Background</button>
+        <button id="hint-btn">🔍 Hint</button>
+    </div>
+    <div id="instructions"></div>
+</div>
+
+<div id="ui-right-top">
+    <button id="motivation-btn">⭐ Motivation</button>
+</div>
+
+<div id="ui-right-bottom">
+    <button id="touchpad-mode-btn"> Touchpad Mode: OFF</button>
+</div>
+
+<script>
+const infoBox = document.getElementById('instructions');
+const toggleBtn = document.getElementById('toggle-btn');
+const bgBtn = document.getElementById('bg-btn');
+const hintBtn = document.getElementById('hint-btn');
+const motivBtn = document.getElementById('motivation-btn');
+const touchpadBtn = document.getElementById('touchpad-mode-btn');
+const uiLeftRow = document.querySelector('#ui-left .buttons-row');
+const uiRightTop = document.getElementById('ui-right-top');
+const hintImg = document.getElementById('hint-img');
+const motivImg = document.getElementById('motivation-img');
+
+const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry/i.test(navigator.userAgent);
+let touchpadMode = false;
+let stickyPiece = null; // Для режима тачпада
+
+if (isMobile) {
+    infoBox.innerHTML = `<b>Mobile Controls:</b><br>• <b>Drag</b> piece with one finger<br>• <b>Two fingers</b> to rotate<br>• <b>Double Tap</b> to Mirror (Flip)`;
+    hintBtn.style.display = 'none';
+    touchpadBtn.style.display = 'none';
+    uiLeftRow.appendChild(motivBtn);
+    uiRightTop.style.display = 'none';
+} else {
+    infoBox.innerHTML = `<b>PC Controls:</b><br>• Drag piece with <b>Left Click</b><br>• Scroll <b>Mouse Wheel</b> to rotate<br>• Press <b>R</b> key to Mirror (Flip)`;
+}
+
+touchpadBtn.onclick = () => {
+    touchpadMode = !touchpadMode;
+    touchpadBtn.classList.toggle('active');
+    touchpadBtn.innerText = touchpadMode ? " Touchpad Mode: ON" : " Touchpad Mode: OFF";
+    if (!touchpadMode && stickyPiece) {
+        stickyPiece.isDown = false;
+        stickyPiece.el.style.zIndex = "10";
+        stickyPiece = null;
+    }
+};
+
+bgBtn.onclick = () => {
+    const colors = ['#111111', '#F0EAD6', '#D1E8E2', '#E2D1F9', '#F9E2D1', '#D1D9F9', '#F7D1CD', '#E8F9D1'];
+    colorIndex = (colorIndex + 1) % colors.length;
+    document.body.style.backgroundColor = colors[colorIndex];
+};
+let colorIndex = 0;
+
+hintBtn.onclick = () => {
+    const isVisible = hintImg.style.display === 'block';
+    if (!isVisible) { motivImg.style.display = 'none'; motivBtn.innerText = "⭐ Motivation"; }
+    hintImg.style.display = isVisible ? 'none' : 'block';
+    hintBtn.innerText = isVisible ? "🔍 Hint" : "👁️ Hide Hint";
+};
+
+motivBtn.onclick = () => {
+    const isVisible = motivImg.style.display === 'block';
+    if (!isVisible) { hintImg.style.display = 'none'; hintBtn.innerText = "🔍 Hint"; }
+    motivImg.style.display = isVisible ? 'none' : 'block';
+    motivBtn.innerText = isVisible ? "⭐ Motivation" : "✨ Close";
+};
+
+toggleBtn.onclick = () => {
+    infoBox.classList.toggle('hidden');
+    toggleBtn.innerText = infoBox.classList.contains('hidden') ? "Show Help" : "Hide Help";
+};
+
+const fileNames = ['img/1_2.png', 'img/2.png', 'img/3.png', 'img/4.png', 'img/5.png', 'img/6.png', 'img/7.png', 'img/8.png', 'img/9.png', 'img/10.png'];
+let activePiece = null;
+
+fileNames.forEach((fileName, index) => {
+    const div = document.createElement("div");
+    div.className = "piece";
+    const img = document.createElement("img");
+    img.src = fileName;
+    
+    img.onload = () => {
+        if (isMobile) {
+            const col = index % 2;
+            const row = Math.floor(index / 2);
+            div.style.left = (20 + col * (window.innerWidth * 0.28)) + "px";
+            div.style.top = (140 + row * (window.innerHeight * 0.12)) + "px";
+        } else {
+            const maxX = window.innerWidth - img.clientWidth;
+            const maxY = window.innerHeight - img.clientHeight;
+            div.style.left = Math.random() * Math.max(0, maxX) + "px";
+            div.style.top = Math.random() * Math.max(0, maxY) + "px";
+        }
+    };
+
+    div.appendChild(img);
+
+    const state = { 
+        el: div,
+        angle: isMobile ? 0 : Math.floor(Math.random() * 360), 
+        isMirrored: false, 
+        isDown: false, 
+        offsetX: 0, 
+        offsetY: 0,
+        lastTap: 0,
+        lastTouchAngle: 0,
+        updateTransform: function() { 
+            div.style.transform = `rotate(${this.angle}deg) scaleX(${this.isMirrored ? -1 : 1})`; 
+        }
+    };
+    state.updateTransform();
+
+    const startDrag = (clientX, clientY) => {
+        state.isDown = true;
+        activePiece = state;
+        div.style.zIndex = "1000";
+        state.offsetX = clientX - div.offsetLeft;
+        state.offsetY = clientY - div.offsetTop;
+    };
+
+    div.addEventListener("mousedown", (e) => {
+        if (touchpadMode) {
+            if (stickyPiece === state) {
+                state.isDown = false;
+                activePiece = null;
+                stickyPiece = null;
+                div.style.zIndex = "10";
+            } else {
+                if (stickyPiece) {
+                    stickyPiece.isDown = false;
+                    stickyPiece.el.style.zIndex = "10";
+                }
+                startDrag(e.clientX, e.clientY);
+                stickyPiece = state;
+            }
+        } else {
+            startDrag(e.clientX, e.clientY);
+        }
+    });
+
+    document.addEventListener("mousemove", (e) => {
+        if (!state.isDown) return;
+        div.style.left = (e.clientX - state.offsetX) + "px";
+        div.style.top = (e.clientY - state.offsetY) + "px";
+    });
+
+    div.addEventListener("wheel", (e) => { 
+        if (state.isDown) { 
+            e.preventDefault(); 
+            state.angle += e.deltaY > 0 ? 5 : -5; 
+            state.updateTransform(); 
+        }
+    }, { passive: false });
+
+    // TOUCH
+    div.addEventListener("touchstart", (e) => {
+        const now = Date.now();
+        if (now - state.lastTap < 300) {
+            state.isMirrored = !state.isMirrored;
+            state.updateTransform();
+            state.isDown = false;
+        } else {
+            if (e.touches.length === 1) {
+                startDrag(e.touches[0].clientX, e.touches[0].clientY);
+            } else if (e.touches.length === 2) {
+                state.lastTouchAngle = Math.atan2(e.touches[1].clientY - e.touches[0].clientY, e.touches[1].clientX - e.touches[0].clientX) * 180 / Math.PI;
+            }
+        }
+        state.lastTap = now;
+    });
+
+    document.addEventListener("touchmove", (e) => {
+        if (!state.isDown) return;
+        if (e.touches.length === 1) {
+            div.style.left = (e.touches[0].clientX - state.offsetX) + "px";
+            div.style.top = (e.touches[0].clientY - state.offsetY) + "px";
+        } else if (e.touches.length === 2) {
+            const currentAngle = Math.atan2(e.touches[1].clientY - e.touches[0].clientY, e.touches[1].clientX - e.touches[0].clientX) * 180 / Math.PI;
+            state.angle += (currentAngle - state.lastTouchAngle);
+            state.lastTouchAngle = currentAngle;
+            state.updateTransform();
+        }
+    });
+
+    document.addEventListener("mouseup", () => { 
+        if (!touchpadMode) {
+            state.isDown = false; 
+            if (activePiece === state) activePiece = null;
+            div.style.zIndex = "10"; 
+        }
+    });
+
+    document.addEventListener("touchend", () => {
+        state.isDown = false;
+        div.style.zIndex = "10";
+    });
+
+    document.body.appendChild(div);
+});
+
+document.addEventListener("keydown", (e) => { 
+    if (activePiece && (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к')) { 
+        activePiece.isMirrored = !activePiece.isMirrored; 
+        activePiece.updateTransform(); 
+    }
+});
+</script>
+</body>
+</html>
